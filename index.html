@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>RSK Monitor - Ultra Clean</title>
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+    <style>
+        :root { --blue: #007aff; --red: #ff3b30; --green: #34c759; --gray: #8e8e93; }
+        body { font-family: -apple-system, sans-serif; background: #f2f2f7; margin: 0; padding: 10px; display: flex; justify-content: center; }
+        .container { background: white; padding: 20px; border-radius: 25px; width: 100%; max-width: 460px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); }
+        .hidden { display: none !important; }
+        
+        input[type="text"] { width: 100%; padding: 15px; margin: 10px 0; border: 2px solid #ddd; border-radius: 12px; font-size: 16px; text-align: center; outline: none; box-sizing: border-box; }
+        
+        .app-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-height: 400px; overflow-y: auto; margin: 15px 0; padding: 10px; background: #fafafa; border-radius: 15px; border: 1px solid #eee; }
+        .category-title { grid-column: 1 / span 2; font-size: 11px; text-transform: uppercase; color: var(--gray); text-align: left; margin: 10px 0 4px 5px; font-weight: 800; }
+        
+        .app-chip { padding: 14px 5px; background: white; border: 2px solid #ddd; border-radius: 12px; font-size: 13px; font-weight: bold; cursor: pointer; text-align: center; user-select: none; touch-action: manipulation; }
+        .app-chip.selected { background: var(--blue) !important; color: white !important; border-color: var(--blue) !important; }
+
+        .btn { background: var(--blue); color: white; border: none; padding: 16px; border-radius: 14px; width: 100%; font-weight: bold; font-size: 16px; cursor: pointer; }
+        
+        .row { display: flex; justify-content: space-between; align-items: center; padding: 15px; border-radius: 16px; margin-bottom: 10px; border: 1px solid rgba(0,0,0,0.05); }
+        .name-zone { flex-grow: 1; cursor: pointer; } 
+        
+        .active { background: #e8f5e9; border-left: 10px solid var(--green); } 
+        .working { background: #e3f2fd; border-left: 10px solid var(--blue); } 
+        .warning { background: #ffebee; border-left: 10px solid var(--red); animation: shake 0.4s; }
+        
+        .kick-btn { background: #ff3b30; color: white; border: none; border-radius: 50%; width: 32px; height: 32px; font-size: 20px; font-weight: bold; cursor: pointer; margin-left: 10px; display: flex; align-items: center; justify-content: center; }
+        
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(3px); } 75% { transform: translateX(-3px); } }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div id="loginSection">
+        <h2 style="text-align:center; color: var(--blue);">RSK Monitor</h2>
+        <button class="btn" onclick="startTeacher()">LOBBY STARTEN</button>
+    </div>
+
+    <div id="studentApp" class="hidden">
+        <input type="text" id="studentName" placeholder="Vorname Nachname">
+        <input type="text" id="appSearch" placeholder="🔍 App suchen..." oninput="filterApps()">
+        <div class="app-grid" id="appGrid"></div>
+        <button class="btn" style="background:var(--red);" onclick="location.reload()">ABMELDEN</button>
+    </div>
+
+    <div id="teacherApp" class="hidden">
+        <h3 id="counter" style="text-align:center;">Schüler online: 0</h3>
+        <div id="studentList"></div>
+        <div id="qrcode" style="display:flex; justify-content:center; margin:15px;"></div>
+        <button class="btn" style="background:var(--gray);" onclick="location.reload()">BEENDEN</button>
+    </div>
+</div>
+
+<script>
+    let topic, students = {}, selectedApps = [];
+    
+    const appGroups = [
+        {cat: "Bayern & Orga", list: ["Mebis", "ByCS", "Schulmanager", "BayernCloud", "Infomentor"]},
+        {cat: "Lernen & Quiz", list: ["Anton", "Kahoot", "Quizlet", "LearningApps", "Schlaukopf", "Sofatutor", "StudySmarter", "Duolingo", "Babbel", "Eduki"]},
+        {cat: "MINT", list: ["Mathegym", "Bettermarks", "GeoGebra", "Phyphox", "Taschenrechner", "Leifi Physik", "Scratch", "SimpleShow"]},
+        {cat: "Office", list: ["Word", "Excel", "PowerPoint", "OneNote", "Teams", "Pages", "Keynote", "Numbers", "Canva"]},
+        {cat: "Recherche & Tools", list: ["Wikipedia", "Google Suche", "DeepL", "YouTube", "Padlet", "TaskCards", "Oncoo", "Google Docs"]},
+        {cat: "Kreativ", list: ["GoodNotes", "Notability", "Procreate", "Book Creator", "GarageBand"]}
+    ];
+
+    function renderAppGrid() {
+        const grid = document.getElementById('appGrid');
+        grid.innerHTML = "";
+        appGroups.forEach(group => {
+            const title = document.createElement('div');
+            title.className = 'category-title';
+            title.innerText = group.cat;
+            grid.appendChild(title);
+            group.list.forEach(app => {
+                const div = document.createElement('div');
+                div.className = 'app-chip';
+                div.innerText = app;
+                div.addEventListener('pointerdown', function() {
+                    this.classList.toggle('selected');
+                    selectedApps = Array.from(document.querySelectorAll('.app-chip.selected')).map(el => el.innerText);
+                    sendData('Update');
+                });
+                grid.appendChild(div);
+            });
+        });
+    }
+
+    function filterApps() {
+        const q = document.getElementById('appSearch').value.toLowerCase();
+        document.querySelectorAll('.app-chip').forEach(chip => {
+            chip.style.display = chip.innerText.toLowerCase().includes(q) ? "flex" : "none";
+        });
+        document.querySelectorAll('.category-title').forEach(t => t.style.display = q ? "none" : "block");
+    }
+
+    function startTeacher() {
+        topic = "RSK-" + Math.random().toString(36).substring(2, 7).toUpperCase();
+        document.getElementById('loginSection').classList.add('hidden');
+        document.getElementById('teacherApp').classList.remove('hidden');
+        new QRCode(document.getElementById("qrcode"), { text: window.location.href + "?l=" + topic, width: 140, height: 140 });
+        
+        const es = new EventSource(`https://ntfy.sh/${topic}/sse`);
+        es.onmessage = (e) => {
+            const d = JSON.parse(e.data);
+            const m = JSON.parse(d.message);
+            
+            // Verhindert doppelte Namen und hält Status sauber
+            let status = m.i;
+            if (students[m.n] && students[m.n].i === 'WAR_WEG' && m.i === 'Update') status = 'WAR_WEG';
+            
+            students[m.n] = { a: m.a, t: Date.now(), i: status };
+            updateUI();
+        };
+    }
+
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('l')) {
+        topic = urlParams.get('l');
+        document.getElementById('loginSection').classList.add('hidden');
+        document.getElementById('studentApp').classList.remove('hidden');
+        renderAppGrid();
+        
+        setInterval(() => sendData('Update'), 3000);
+
+        // Geänderte Logik: Alarm nur wenn die Seite komplett verlassen wird (App-Wechsel)
+        window.onblur = () => { sendData('WAR_WEG'); };
+    }
+
+    function sendData(status) {
+        const n = document.getElementById('studentName').value.trim();
+        if (topic && n) {
+            const a = selectedApps.join(", ") || "Keine";
+            fetch(`https://ntfy.sh/${topic}`, { method: 'POST', body: JSON.stringify({ n, a, i: status }) });
+        }
+    }
+
+    function updateUI() {
+        const list = document.getElementById('studentList');
+        const keys = Object.keys(students);
+        document.getElementById('counter').innerText = "Schüler online: " + keys.length;
+        list.innerHTML = "";
+        
+        keys.forEach(n => {
+            const s = students[n];
+            let c = "active", txt = "Monitor offen";
+            
+            if (s.i === 'WAR_WEG') { c = "warning"; txt = "🔴 War kurz weg!"; }
+            else if (s.a !== "Keine") { c = "working"; txt = "In App Aktiv: " + s.a; }
+
+            const row = document.createElement('div');
+            row.className = `row ${c}`;
+            const nameZone = document.createElement('div');
+            nameZone.className = "name-zone";
+            nameZone.innerHTML = `<b>${n}</b><br><small>${txt}</small>`;
+            nameZone.onclick = () => { if(students[n].i === 'WAR_WEG') { students[n].i = 'Update'; updateUI(); } };
+            
+            const kickBtn = document.createElement('button');
+            kickBtn.className = "kick-btn";
+            kickBtn.innerHTML = "×";
+            kickBtn.onclick = (e) => { e.stopPropagation(); delete students[n]; updateUI(); };
+
+            row.appendChild(nameZone);
+            row.appendChild(kickBtn);
+            list.appendChild(row);
+        });
+    }
+</script>
+</body>
+</html>
